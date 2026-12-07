@@ -77,7 +77,7 @@ object DistrictPoller {
         try {
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF-8)?.use { it.readText().take(3_000_000) } ?: ""
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(3_000_000) } ?: ""
             val elapsed = System.currentTimeMillis() - started
             if (status !in 200..299) {
                 val challenge = isChallenge(body, status)
@@ -158,7 +158,7 @@ object DistrictPoller {
         val byMid = HashMap<String, DistrictMovieMeta>()
         val moviesArr = meta?.optJSONArray("movies")
         if (moviesArr != null) {
-            for (i in 0 until moviesArr.length) {
+            for (i in 0 until moviesArr.length()) {
                 val m = moviesArr.optJSONObject(i) ?: continue
                 val mid = m.optString("id")
                 if (mid.isBlank()) continue
@@ -176,7 +176,7 @@ object DistrictPoller {
         val eventCounts = LinkedHashMap<String, Int>()
         val eventTitles = HashMap<String, String>()
         if (sessionsArr != null) {
-            for (i in 0 until sessionsArr.length) {
+            for (i in 0 until sessionsArr.length()) {
                 val s = sessionsArr.optJSONObject(i) ?: continue
                 if (s.optString("showDate") != targetDashed) continue
                 val mid = s.optString("mid")
