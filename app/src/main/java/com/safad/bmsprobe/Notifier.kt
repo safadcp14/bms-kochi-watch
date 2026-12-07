@@ -65,6 +65,7 @@ object Notifier {
 
         val full = Intent(c, AlarmActivity::class.java).apply {
             putExtra("code", a.venue.code)
+            putExtra("source", a.venue.source.name)
             putExtra("name", a.venue.name)
             putExtra("target", a.targetDate)
             putExtra("url", a.url)
@@ -113,7 +114,7 @@ object Notifier {
             .setContentIntent(pi)
             .setOngoing(true)
             .setAutoCancel(false)
-            .addAction(0, "Open BookMyShow", open)
+            .addAction(0, if (a.venue.isDistrict) "Open District" else "Open BookMyShow", open)
             .addAction(0, "Silence", stop)
             .build()
 

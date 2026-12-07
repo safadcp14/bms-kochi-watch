@@ -94,8 +94,8 @@ class WatchService : Service() {
         WatchState.configVersion.value++
 
         // Warm-up: burn the Cloudflare challenge (if any) before the first real poll,
-        // so the first reading is not the one that times out.
-        venues.firstOrNull()?.let { v ->
+        // so the first reading is not the one that times out. District needs none of this.
+        venues.firstOrNull { !it.isDistrict }?.let { v ->
             val target = Prefs.target(this)
             update("Warming up · ${v.code}", "Solving any browser challenge")
             e.load(
@@ -148,20 +148,24 @@ class WatchService : Service() {
 
     /** returns true if the page was readable */
     private suspend fun pollOne(v: Venue, target: String, movies: List<Movie>): Boolean {
-        val e = engine ?: return false
         val wl = runCatching {
             (getSystemService(Context.POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bms:poll").apply { acquire(50_000) }
         }.getOrNull()
 
         val r = try {
-            e.load(
-                v.urlFor(target),
-                v.code,
-                timeoutMs = 45_000,
-                targetDate = target,
-                movies = movies,
-            )
+            if (v.isDistrict) {
+                DistrictPoller.load(v, target, movies)
+            } else {
+                val e = engine ?: return false
+                e.load(
+                    v.urlFor(target),
+                    v.code,
+                    timeoutMs = 45_000,
+                    targetDate = target,
+                    movies = movies,
+                )
+            }
         } finally {
             runCatching { wl?.release() }
         }

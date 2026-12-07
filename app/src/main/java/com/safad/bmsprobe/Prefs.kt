@@ -8,7 +8,7 @@ object Prefs {
     private const val NAME = "watch"
 
     const val DEFAULT_TARGET = "20261217"
-    val DEFAULT_CODES = setOf("PMCE", "SCKO")
+    val DEFAULT_CODES = setOf("PMCE", "SCKO", "CD27908", "CD24246")
 
     private fun sp(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -27,7 +27,19 @@ object Prefs {
     fun venues(c: Context): List<Venue> {
         val raw = sp(c).getString("venues_json", null)
         val parsed = parseVenues(raw)
-        if (parsed.isNotEmpty()) return parsed
+        if (parsed.isNotEmpty()) {
+            // One-time: installs that already migrated onto District support get the
+            // two seeded District theatres appended once (they can be removed in config).
+            if (!sp(c).getBoolean("district_seeded_v1", false)) {
+                val merged = parsed + SEED_DISTRICT_VENUES.filter { seed ->
+                    parsed.none { it.code == seed.code }
+                }
+                setVenues(c, merged)
+                sp(c).edit().putBoolean("district_seeded_v1", true).apply()
+                return merged
+            }
+            return parsed
+        }
 
         // v0.5 and earlier stored only a set of codes. Keep exactly that selection.
         val old = sp(c).getStringSet("codes", DEFAULT_CODES) ?: DEFAULT_CODES
@@ -40,7 +52,7 @@ object Prefs {
 
     fun setVenues(c: Context, list: List<Venue>) {
         val clean = list
-            .filter { validCode(it.code) && validPart(it.region) && validPart(it.slug) }
+            .filter { validVenue(it) }
             .distinctBy { it.code }
             .ifEmpty { SEED_VENUES.filter { it.code in DEFAULT_CODES } }
         val arr = JSONArray()
@@ -51,10 +63,18 @@ object Prefs {
                     .put("name", v.name)
                     .put("region", v.region)
                     .put("slug", v.slug)
+                    .put("source", v.source.name)
             )
         }
         sp(c).edit().putString("venues_json", arr.toString()).apply()
     }
+
+    private fun validVenue(v: Venue): Boolean =
+        if (v.isDistrict) {
+            validCode(v.code) && validPart(v.slug)
+        } else {
+            validCode(v.code) && validPart(v.region) && validPart(v.slug)
+        }
 
     fun watchedVenues(c: Context): List<Venue> = venues(c)
 
@@ -92,6 +112,7 @@ object Prefs {
                     .put("title", m.title)
                     .put("slug", m.slug)
                     .put("region", m.region)
+                    .put("source", m.source.name)
             )
         }
         sp(c).edit().putString("movies_json", arr.toString()).apply()
@@ -132,10 +153,18 @@ object Prefs {
                     val o = arr.optJSONObject(i) ?: continue
                     val code = o.optString("code").uppercase()
                     val region = o.optString("region").lowercase()
-                    val slug = o.optString("slug").lowercase()
-                    if (!validCode(code) || !validPart(region) || !validPart(slug)) continue
-                    val name = o.optString("name").ifBlank { code }
-                    add(Venue(code, name, region, slug))
+                    val source = runCatching {
+                        VenueSource.valueOf(o.optString("source").uppercase())
+                    }.getOrDefault(VenueSource.BMS)
+                    // District slugs carry a case-sensitive -CD<id> suffix; never lowercase those.
+                    val slug = if (source == VenueSource.DISTRICT) {
+                        o.optString("slug")
+                    } else {
+                        o.optString("slug").lowercase()
+                    }
+                    val venue = Venue(code, o.optString("name").ifBlank { code }, region, slug, source)
+                    if (!validVenue(venue)) continue
+                    add(venue)
                 }
             }.distinctBy { it.code }
         }.getOrDefault(emptyList())
@@ -150,13 +179,22 @@ object Prefs {
                     val o = arr.optJSONObject(i) ?: continue
                     val code = o.optString("code").uppercase()
                     if (!validCode(code)) continue
+                    val source = runCatching {
+                        VenueSource.valueOf(o.optString("source").uppercase())
+                    }.getOrDefault(VenueSource.BMS)
                     add(
                         Movie(
                             code = code,
                             group = o.optString("group").uppercase(),
                             title = o.optString("title").ifBlank { code },
-                            slug = o.optString("slug").lowercase(),
+                            // District movie slugs end in a case-sensitive -MV<id>; keep their case.
+                            slug = if (source == VenueSource.DISTRICT) {
+                                o.optString("slug")
+                            } else {
+                                o.optString("slug").lowercase()
+                            },
                             region = o.optString("region").ifBlank { "kochi" }.lowercase(),
+                            source = source,
                         )
                     )
                 }

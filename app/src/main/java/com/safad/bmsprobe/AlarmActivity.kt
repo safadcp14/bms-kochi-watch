@@ -47,10 +47,13 @@ class AlarmActivity : ComponentActivity() {
         val url = intent.getStringExtra("url")
             ?: Prefs.watchedVenues(this).firstOrNull { it.code == code }?.urlFor(target)
             ?: return
+        val isDistrict = intent.getStringExtra("source") ==
+            VenueSource.DISTRICT.name ||
+            Prefs.watchedVenues(this).firstOrNull { it.code == code }?.isDistrict == true
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                AlarmScreen(name, target, movie, times, url) { silence() }
+                AlarmScreen(name, target, movie, times, url, isDistrict) { silence() }
             }
         }
     }
@@ -74,6 +77,7 @@ private fun AlarmScreen(
     movie: String?,
     times: List<String>,
     url: String,
+    isDistrict: Boolean,
     onSilence: () -> Unit,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -124,7 +128,7 @@ private fun AlarmScreen(
             modifier = Modifier.fillMaxWidth().height(56.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFFB3121C)),
         ) {
-            Text("Open BookMyShow", fontWeight = FontWeight.Bold)
+            Text(if (isDistrict) "Open District" else "Open BookMyShow", fontWeight = FontWeight.Bold)
         }
 
         Spacer(Modifier.height(12.dp))

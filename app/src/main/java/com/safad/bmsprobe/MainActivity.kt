@@ -375,6 +375,18 @@ private fun VenueCard(v: VenueState, target: String) {
                 Spacer(Modifier.width(8.dp))
                 Text(v.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 Spacer(Modifier.weight(1f))
+                if (v.source == VenueSource.DISTRICT) {
+                    Text(
+                        "DISTRICT",
+                        fontSize = 8.sp,
+                        color = BLUE,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .background(Color(0xFF1B2A44), RoundedCornerShape(50))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                }
                 Text(v.code, fontSize = 10.sp, color = SUB, fontFamily = FontFamily.Monospace)
             }
 
@@ -588,7 +600,8 @@ private fun ConfigDialog(
                         Column(Modifier.weight(1f)) {
                             Text(v.name, fontSize = 12.sp, color = Color.White)
                             Text(
-                                "${v.code} · ${v.region}/${v.slug}",
+                                if (v.isDistrict) "District · ${v.code} · ${v.slug.take(42)}…"
+                                else "${v.code} · ${v.region}/${v.slug}",
                                 fontSize = 9.sp,
                                 color = Color(0xFF6A6A72),
                                 fontFamily = FontFamily.Monospace,
@@ -607,7 +620,7 @@ private fun ConfigDialog(
                     onValueChange = { venueInput = it; venueError = "" },
                     singleLine = true,
                     label = { Text("Cinema URL") },
-                    placeholder = { Text("…/cinemas/kochi/name/buytickets/CODE", fontSize = 10.sp) },
+                    placeholder = { Text("BMS …/buytickets/CODE · District …-CD27908", fontSize = 10.sp) },
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 )
@@ -617,7 +630,7 @@ private fun ConfigDialog(
                         onClick = {
                             val v = BmsLinks.parseVenue(venueInput)
                             if (v == null) {
-                                venueError = "Paste the cinema page URL (…/buytickets/CODE)."
+                                venueError = "Paste a BookMyShow cinema URL (…/buytickets/CODE) or a District theatre URL (…-CD…)."
                             } else if (venues.any { it.code == v.code }) {
                                 venueError = "${v.code} is already watched."
                             } else {
@@ -640,8 +653,11 @@ private fun ConfigDialog(
                         Column(Modifier.weight(1f)) {
                             Text(m.title, fontSize = 12.sp, color = Color.White)
                             Text(
-                                if (m.group.isNotBlank()) "${m.code} → ${m.group}"
-                                else "${m.code} · group unresolved",
+                                when {
+                                    m.source == VenueSource.DISTRICT -> "District · ${m.code}"
+                                    m.group.isNotBlank() -> "${m.code} → ${m.group}"
+                                    else -> "${m.code} · group unresolved"
+                                },
                                 fontSize = 9.sp,
                                 color = if (m.group.isNotBlank()) Color(0xFF6A6A72) else AMBER,
                                 fontFamily = FontFamily.Monospace,
@@ -664,7 +680,7 @@ private fun ConfigDialog(
                     onValueChange = { movieInput = it; movieError = "" },
                     singleLine = true,
                     label = { Text("Movie URL") },
-                    placeholder = { Text("…/movies/kochi/name/ET00523989", fontSize = 10.sp) },
+                    placeholder = { Text("BMS …/ET00523989 · District …-MV176735", fontSize = 10.sp) },
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 )
@@ -674,7 +690,14 @@ private fun ConfigDialog(
                         onClick = {
                             val parsed = BmsLinks.parseMovie(movieInput)
                             if (parsed == null) {
-                                movieError = "Paste the movie page URL (…/movies/…/ET…)."
+                                movieError = "Paste a movie page URL (BMS …/ET… or District …-MV…)."
+                                return@TextButton
+                            }
+                            if (parsed.source == VenueSource.DISTRICT) {
+                                // District's MV code is already the movie-level id; no EG-style resolution needed.
+                                movies = (movies + parsed).distinctBy { it.key }
+                                movieInput = ""
+                                movieError = ""
                                 return@TextButton
                             }
                             resolving = true
@@ -843,13 +866,17 @@ private fun DiagnoseScreen() {
                     rows = emptyList()
                     scope.launch {
                         for (v in venues) {
-                            val r = engine.load(
-                                v.urlFor(target),
-                                v.code,
-                                timeoutMs = 45_000,
-                                targetDate = target,
-                                movies = movies,
-                            )
+                            val r = if (v.isDistrict) {
+                                DistrictPoller.load(v, target, movies)
+                            } else {
+                                engine.load(
+                                    v.urlFor(target),
+                                    v.code,
+                                    timeoutMs = 45_000,
+                                    targetDate = target,
+                                    movies = movies,
+                                )
+                            }
                             rows = rows + (v to r)
                             delay(800)
                         }
@@ -863,7 +890,7 @@ private fun DiagnoseScreen() {
         }
         item {
             Text(
-                "Probes each cinema's page for the target date. A Cloudflare challenge is not a block — " +
+                "Probes each cinema's page for the target date (BookMyShow via WebView, District via HTTP). A challenge is not a block — " +
                     "the watcher retries on the next cycle.",
                 fontSize = 11.sp,
                 color = SUB,
@@ -889,7 +916,7 @@ private fun DiagnoseScreen() {
                     Text(
                         when {
                             r.ok -> "READ OK"
-                            r.challenge -> "CHALLENGE (Cloudflare, not blocked)"
+                            r.challenge -> "CHALLENGE (bot check, not blocked)"
                             else -> "FAILED · ${r.error}"
                         },
                         fontSize = 12.sp,
